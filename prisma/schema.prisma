@@ -1,0 +1,63 @@
+// Prisma schema for the Price Tracker MVP.
+// Default datasource is SQLite for zero-config local dev.
+// For production, change provider to "postgresql" and set DATABASE_URL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Product {
+  id           String         @id @default(cuid())
+  name         String
+  retailer     String         @default("unknown") // amazon | fnac | cdiscount | darty | boulanger...
+  sourceUrl    String                              // raw URL the user/search gave us
+  canonicalUrl String         @unique              // normalized, clickable, dedupe key
+  externalId   String?                             // ASIN or equivalent
+  imageUrl     String?
+  currentPrice Float?                              // null when price is missing
+  currency     String         @default("EUR")
+  status       String         @default("active")   // active | price_missing | failed_scrape
+  attempts     Int            @default(0)          // consecutive failed checks
+  lastError    String?
+  lastCheckedAt DateTime?                           // last_checked
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  history      PriceHistory[]
+  alerts       Alert[]
+}
+
+model PriceHistory {
+  id        String   @id @default(cuid())
+  productId String
+  price     Float
+  timestamp DateTime @default(now())
+
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, timestamp])
+}
+
+model Alert {
+  id          String    @id @default(cuid())
+  productId   String
+  // Trigger when price <= targetPrice (absolute threshold)...
+  targetPrice Float?
+  // ...OR when price drops by at least this percent vs basePrice.
+  dropPercent Float?
+  // Reference price for % drops. Null until the product is first priced
+  // (backfilled when an unverified product becomes active).
+  basePrice   Float?
+  triggered   Boolean   @default(false)
+  triggeredAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
